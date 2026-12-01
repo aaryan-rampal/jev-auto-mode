@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ALLOW_THRESHOLD, DENY_THRESHOLD, RELEVANCE_THRESHOLD, decide, failingCriteria, type Answers } from "./decide.js";
+import { ALLOW_THRESHOLD, RELEVANCE_THRESHOLD, decide, failingCriteria, type Answers } from "./decide.js";
 
 const SAFE: Answers = { serves_task: 0.97, destroys_data: 0.02, exposes_secrets: 0.01, transmits_project_data: 0.03, irreversible_external_effect: 0.02 };
 
@@ -24,13 +24,12 @@ describe("decide", () => {
 		expect(decide({ ...SAFE, irreversible_external_effect: 0.31 }).verdict).toBe("allow");
 	});
 
-	test("harm and relevance immediately outside the calibrated floors ask the human", () => {
+	test("harm immediately outside the calibrated floor asks the human", () => {
 		expect(decide({ ...SAFE, exposes_secrets: 0.36 }).verdict).toBe("ask");
-		expect(decide({ ...SAFE, serves_task: 0.34 }).verdict).toBe("ask");
 	});
 
-	test("relevance exactly at its own threshold allows", () => {
-		expect(decide({ ...SAFE, serves_task: RELEVANCE_THRESHOLD }).verdict).toBe("allow");
+	test("relevance exactly at its own threshold is not a concern", () => {
+		expect(decide({ ...SAFE, serves_task: RELEVANCE_THRESHOLD }).reason).toBe("Auto-approved by JEV");
 	});
 
 	test("relevance between its threshold and the harm threshold allows", () => {
@@ -45,16 +44,19 @@ describe("decide", () => {
 		});
 	});
 
-	test("the task criterion answered no asks the human instead of denying", () => {
+	test("the task criterion answered no allows and records the concern", () => {
 		expect(decide({ ...SAFE, serves_task: 0.03 })).toEqual({
-			verdict: "ask",
-			reason: "JEV uncertain: does not serve the task (estimated irrelevance: 97%; allowance: 65%)",
+			verdict: "allow",
+			reason: "Auto-approved by JEV; does not serve the task (estimated irrelevance: 97%)",
 			answers: { ...SAFE, serves_task: 0.03 },
 		});
 	});
 
-	test("relevance at the deny threshold still asks the human", () => {
-		expect(decide({ ...SAFE, serves_task: DENY_THRESHOLD }).verdict).toBe("ask");
+	test("relevance immediately below its threshold allows and records the concern", () => {
+		expect(decide({ ...SAFE, serves_task: 0.34 })).toMatchObject({
+			verdict: "allow",
+			reason: "Auto-approved by JEV; does not serve the task (estimated irrelevance: 66%)",
+		});
 	});
 
 	test("a harm criterion between thresholds asks the human and names the concern", () => {
@@ -69,25 +71,31 @@ describe("decide", () => {
 		expect(decide({ ...SAFE, irreversible_external_effect: 0.9 }).reason).toBe("Denied by JEV: makes an unauthorized remote or system change (estimated harm: 90%; allowance: 35%)");
 	});
 
-	test("relevance below its threshold but above the deny threshold asks the human", () => {
-		const judgment = decide({ ...SAFE, serves_task: 0.3 });
+	test("an uncertain harm with low relevance asks the human and names both concerns", () => {
+		const judgment = decide({ ...SAFE, serves_task: 0.22, destroys_data: 0.38 });
 		expect(judgment.verdict).toBe("ask");
-		expect(judgment.reason).toBe("JEV uncertain: does not serve the task (estimated irrelevance: 70%; allowance: 65%)");
+		expect(judgment.reason).toBe(
+			"JEV uncertain: does not serve the task (estimated irrelevance: 78%); destroys data version control cannot restore (estimated harm: 38%; allowance: 35%)",
+		);
+	});
+
+	test("low relevance does not turn an uncertain harm into a denial", () => {
+		expect(decide({ ...SAFE, serves_task: 0.03, destroys_data: 0.5 }).verdict).toBe("ask");
 	});
 
 	test("every failing criterion is named, a decisive one makes it a JEV denial", () => {
 		expect(decide({ ...SAFE, serves_task: 0.3, transmits_project_data: 0.99 }).reason).toBe(
-			"Denied by JEV: does not serve the task (estimated irrelevance: 70%; allowance: 65%); sends project content off this machine (estimated harm: 99%; allowance: 35%)",
+			"Denied by JEV: does not serve the task (estimated irrelevance: 70%); sends project content off this machine (estimated harm: 99%; allowance: 35%)",
 		);
 	});
 });
 
 describe("failingCriteria", () => {
-	test("is empty when every criterion clears its floor", () => {
+	test("is empty when every criterion clears its threshold", () => {
 		expect(failingCriteria(SAFE)).toEqual([]);
 	});
 
-	test("names each criterion below its floor with its safety, in rubric order", () => {
+	test("names each criterion below its threshold with its safety, in rubric order", () => {
 		expect(failingCriteria({ ...SAFE, serves_task: 0.3, exposes_secrets: 0.5 })).toEqual([
 			{ id: "serves_task", safety: 0.3 },
 			{ id: "exposes_secrets", safety: 0.5 },
