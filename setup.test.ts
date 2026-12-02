@@ -1,24 +1,30 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { CommandDefinition, CommandEditor, CommandInvocation } from "@opencode/plugin/promise/command";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
 import plugin from "./index.js";
 
 let savedKey: string | undefined;
-let savedAlternate: string | undefined;
+let savedConfigDir: string | undefined;
+let configDir: string;
 let warning: ReturnType<typeof spyOn>;
 beforeEach(() => {
 	savedKey = process.env.OPENROUTER_API_KEY;
-	savedAlternate = process.env.TYPESAFE_AI_API_KEY;
+	savedConfigDir = process.env.OPENCODE_CONFIG_DIR;
+	configDir = mkdtempSync(join(tmpdir(), "jev-setup-"));
+	process.env.OPENCODE_CONFIG_DIR = configDir;
 	delete process.env.OPENROUTER_API_KEY;
-	delete process.env.TYPESAFE_AI_API_KEY;
 	warning = spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
 	if (savedKey === undefined) delete process.env.OPENROUTER_API_KEY;
 	else process.env.OPENROUTER_API_KEY = savedKey;
-	if (savedAlternate === undefined) delete process.env.TYPESAFE_AI_API_KEY;
-	else process.env.TYPESAFE_AI_API_KEY = savedAlternate;
+	if (savedConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+	else process.env.OPENCODE_CONFIG_DIR = savedConfigDir;
+	rmSync(configDir, { recursive: true, force: true });
 	warning.mockRestore();
 });
 

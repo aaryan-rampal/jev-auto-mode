@@ -28,7 +28,8 @@ No manual clone or separate entry in `cli.json` is needed.
 
 ## Configuration
 
-Set `OPENROUTER_API_KEY` in the OpenCode server environment. Reviews use
+Set `OPENROUTER_API_KEY` in `~/.config/opencode/.env`. The plugin also accepts
+the OpenCode server environment as a fallback. Reviews use
 `typesafe/jev-1.14` through OpenRouter Decisions. Set the general `edit` permission
 to `ask` to include edits in review and keep protected-path deny rules after it.
 

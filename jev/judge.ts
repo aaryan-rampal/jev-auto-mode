@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { decide, type Answers, type Judgment } from "./decide.js";
 import { CRITERION_IDS, RUBRIC } from "./rubric.js";
 import type { TaskContext } from "./task-context.js";
@@ -114,8 +116,22 @@ export function bounded<T>(value: T, limit: number): T {
 	return value;
 }
 
-export function jevJudgeFromEnvironment(env: Record<string, string | undefined>, environment: JudgeEnvironment): Judge | undefined {
-	const apiKey = env.OPENROUTER_API_KEY?.trim();
+function readOpenRouterKey(file: string): string | undefined {
+	try {
+		return parseEnv(readFileSync(file, "utf8")).OPENROUTER_API_KEY?.trim();
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		throw new Error(`JEV could not read ${file}. Check that OpenCode can read the dotenv file.`);
+	}
+}
+
+export function jevJudgeFromEnvironment(
+	env: Record<string, string | undefined>,
+	environment: JudgeEnvironment,
+	dotenvFile?: string,
+): Judge | undefined {
+	const apiKey = (dotenvFile ? readOpenRouterKey(dotenvFile) : undefined)
+		|| env.OPENROUTER_API_KEY?.trim();
 	if (!apiKey) return undefined;
 
 	return createJevJudge({

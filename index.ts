@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionEvaluation } from "@opencode/plugin/promise/permission";
 import { createAutoCommand } from "./command.js";
@@ -42,7 +42,7 @@ export async function evaluatePermission(event: PermissionEvaluation, deps: Eval
 	}
 	if (!deps.judge) {
 		event.effect = "deny";
-		event.message = "JEV unavailable: set OPENROUTER_API_KEY in the OpenCode server environment.";
+		event.message = "JEV unavailable: set OPENROUTER_API_KEY in the OpenCode .env file or server environment.";
 		return;
 	}
 	const pendingCallId = event.source?.type === "tool" ? event.source.id : "";
@@ -139,7 +139,14 @@ export default Plugin.define({
 			projectDirectory: ctx.location.project.directory,
 			temporaryDirectories: [join(realpathSync(tmpdir()), "opencode")],
 		};
-		const judge = jevJudgeFromEnvironment(process.env, environment);
+		const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+		const dotenvFile = join(process.env.OPENCODE_CONFIG_DIR || join(configHome, "opencode"), ".env");
+		let judge: Judge | undefined;
+		try {
+			judge = jevJudgeFromEnvironment(process.env, environment, dotenvFile);
+		} catch (error) {
+			log(error instanceof Error ? error.message : "JEV could not load OpenRouter credentials.");
+		}
 		if (!judge) {
 			log("jev-auto-mode: no OPENROUTER_API_KEY set; automatic reviews will deny");
 		}

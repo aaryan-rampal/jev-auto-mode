@@ -1,4 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Answers } from "./decide.js";
 import { CRITERION_IDS } from "./rubric.js";
 import { taskContext, type TaskContext } from "./task-context.js";
@@ -319,5 +322,26 @@ test("OpenRouter receives the tool call, task context and rubric", async () => {
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	} finally {
 		fetchMock.mockRestore();
+	}
+});
+
+test("loads OpenRouter credentials from the OpenCode dotenv file", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "jev-dotenv-"));
+	const file = join(directory, ".env");
+	writeFileSync(file, 'OPENROUTER_API_KEY="dotenv-test-key"\n');
+	const mockFetch: (...args: Parameters<typeof fetch>) => Promise<Response> = async (_, init) => {
+		expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer dotenv-test-key");
+		return Response.json({ answers: respond(SAFE) });
+	};
+	const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(mockFetch, { preconnect: globalThis.fetch.preconnect }),
+	);
+	try {
+		const judge = jevJudgeFromEnvironment({}, ENVIRONMENT, file);
+		expect(await judge?.judge(CALL, TASK)).toMatchObject({ verdict: "allow" });
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	} finally {
+		fetchMock.mockRestore();
+		rmSync(directory, { recursive: true, force: true });
 	}
 });
