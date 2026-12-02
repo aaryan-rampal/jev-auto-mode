@@ -1,4 +1,3 @@
-import { TypeSafeClient } from "@typesafe-ai/sdk";
 import { decide, type Answers, type Judgment } from "./decide.js";
 import { CRITERION_IDS, RUBRIC } from "./rubric.js";
 import type { TaskContext } from "./task-context.js";
@@ -9,6 +8,8 @@ export const JUDGE_TIMEOUT_MS = 2_500;
 export const JUDGE_MAX_RETRIES = 1;
 /** Characters per string in the forwarded call; bounds a write's content or an edit's diff. Truncation hides the middle of a long script from JEV. */
 export const CALL_STRING_LIMIT = 16_000;
+const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
+const JEV_MODEL = "typesafe/jev-1.14";
 const NO_REQUEST = "(unknown: the session holds no user request)";
 
 /** The call the arbiter forwards from a PermissionEvaluation event. */
@@ -30,7 +31,7 @@ export interface JudgeEnvironment {
 
 const QUESTIONS = Object.fromEntries(CRITERION_IDS.map((id) => [id, RUBRIC[id].question]));
 
-/** The slice of the TypeSafe client the judge uses. */
+/** The decision transport the judge uses. */
 export interface SystemOneClient {
 	systemOne(
 		request: unknown,
@@ -92,7 +93,7 @@ function parseAnswers(answers: Record<string, { noul?: unknown } | undefined>): 
 	const parsed = {} as Answers;
 	for (const id of CRITERION_IDS) {
 		const probability = answers[id]?.noul;
-		if (typeof probability !== "number" || !Number.isFinite(probability)) throw new Error(`malformed answer for ${id}`);
+		if (typeof probability !== "number" || !Number.isFinite(probability) || probability < 0 || probability > 1) throw new Error(`malformed answer for ${id}`);
 		parsed[id] = probability;
 	}
 	return parsed;
@@ -114,7 +115,22 @@ export function bounded<T>(value: T, limit: number): T {
 }
 
 export function jevJudgeFromEnvironment(env: Record<string, string | undefined>, environment: JudgeEnvironment): Judge | undefined {
-	const apiKey = env.TYPESAFE_API_KEY || env.TYPESAFE_AI_API_KEY;
+	const apiKey = env.OPENROUTER_API_KEY?.trim();
 	if (!apiKey) return undefined;
-	return createJevJudge(new TypeSafeClient({ apiKey }) as unknown as SystemOneClient, environment);
+
+	return createJevJudge({
+		async systemOne(request, options) {
+			const response = await fetch(OPENROUTER_DECISIONS_URL, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${apiKey}`,
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ ...(request as object), model: JEV_MODEL }),
+				signal: AbortSignal.timeout(options?.timeout ?? JUDGE_TIMEOUT_MS),
+			});
+			if (!response.ok) throw new Error(`OpenRouter Decisions HTTP ${response.status}`);
+			return await response.json() as Awaited<ReturnType<SystemOneClient["systemOne"]>>;
+		},
+	}, environment);
 }

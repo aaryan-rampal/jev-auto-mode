@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { Answers } from "./decide.js";
 import { CRITERION_IDS } from "./rubric.js";
 import { taskContext, type TaskContext } from "./task-context.js";
@@ -289,11 +289,35 @@ describe("bounded", () => {
 describe("jevJudgeFromEnvironment", () => {
 	test("returns no judge without an API key", () => {
 		expect(jevJudgeFromEnvironment({}, ENVIRONMENT)).toBeUndefined();
-		expect(jevJudgeFromEnvironment({ TYPESAFE_API_KEY: "" }, ENVIRONMENT)).toBeUndefined();
+		expect(jevJudgeFromEnvironment({ OPENROUTER_API_KEY: "" }, ENVIRONMENT)).toBeUndefined();
 	});
 
-	test("returns a judge when either key variable is set", () => {
-		expect(jevJudgeFromEnvironment({ TYPESAFE_API_KEY: "key" }, ENVIRONMENT)).toBeDefined();
-		expect(jevJudgeFromEnvironment({ TYPESAFE_AI_API_KEY: "key" }, ENVIRONMENT)).toBeDefined();
+	test("uses only the OpenRouter key", () => {
+		expect(jevJudgeFromEnvironment({ OPENROUTER_API_KEY: "key" }, ENVIRONMENT)).toBeDefined();
+		expect(jevJudgeFromEnvironment({ TYPESAFE_AI_API_KEY: "key" }, ENVIRONMENT)).toBeUndefined();
 	});
+});
+
+test("OpenRouter receives the tool call, task context and rubric", async () => {
+	const mockFetch: (...args: Parameters<typeof fetch>) => Promise<Response> = async (url, init) => {
+		expect(url).toBe("https://openrouter.ai/api/alpha/decisions");
+		expect(init?.method).toBe("POST");
+		expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-key");
+		const body = JSON.parse(String(init?.body));
+		expect(body.model).toBe("typesafe/jev-1.14");
+		expect(body.state.task.requests).toEqual(TASK.requests);
+		expect(body.state.call.tool).toEqual(CALL.tool);
+		expect(Object.keys(body.questions)).toEqual([...CRITERION_IDS]);
+		return Response.json({ answers: respond(SAFE) });
+	};
+	const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(mockFetch, { preconnect: globalThis.fetch.preconnect }),
+	);
+	try {
+		const judge = jevJudgeFromEnvironment({ OPENROUTER_API_KEY: "test-key" }, ENVIRONMENT);
+		expect(await judge?.judge(CALL, TASK)).toMatchObject({ verdict: "allow" });
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	} finally {
+		fetchMock.mockRestore();
+	}
 });

@@ -138,13 +138,12 @@ describe("evaluatePermission", () => {
 		expect(h.judged.length).toBe(1);
 	});
 
-	test("auto mode approves edits without reading context or calling JEV", async () => {
-		const h = harness({ failContext: true });
+	test("auto mode reviews edits with JEV", async () => {
+		const h = harness({ judge: { judge: async () => decide(ANSWERS) } });
 		const pending = event({ action: "edit", resources: ["src/index.ts"], metadata: { diff: "-a\n+b" } });
 		await h.evaluate(pending);
 		expect(pending.effect).toBe("allow");
-		expect(h.judged).toEqual([]);
-		expect(h.contextReads).toEqual([]);
+		expect(h.audit[0].value).toMatchObject({ call: { action: "edit" } });
 	});
 
 	test("external directory access for an edit still requires JEV", async () => {
@@ -375,26 +374,22 @@ describe("evaluatePermission", () => {
 		expect(new Set(h.audit.map(({ key }) => key)).size).toBe(4);
 	});
 
-	test("an abstention leaves the ask to the human, logs it, and is audited", async () => {
+	test("an abstention hard-denies the call and is audited", async () => {
 		const h = harness({ judge: { judge: async () => ({ verdict: "abstain", reason: "JEV unavailable (503)" }) } });
 		const pending = event();
 		await h.evaluate(pending);
-		expect(pending.effect).toBe("ask");
-		expect(pending.message).toBeUndefined();
-		expect(h.logs).toEqual(["jev-auto-mode: JEV unavailable (503); leaving the ask to the human"]);
+		expect(pending.effect).toBe("deny");
+		expect(pending.message).toMatch(/^JEV (unavailable|uncertain)/);
 		expect(h.audit.length).toBe(1);
 		expect((h.audit[0].value as { verdict: string }).verdict).toBe("abstain");
 	});
 
-	test("an uncertain judgment leaves the ask to the human, logs it, and is audited", async () => {
+	test("an uncertain judgment hard-denies the call and is audited", async () => {
 		const h = harness({ judge: { judge: async () => decide({ ...ANSWERS, destroys_data: 0.5 }) } });
 		const pending = event();
 		await h.evaluate(pending);
-		expect(pending.effect).toBe("ask");
-		expect(pending.message).toBeUndefined();
-		expect(h.logs).toEqual([
-			"jev-auto-mode: JEV uncertain: destroys data version control cannot restore (estimated harm: 50%; allowance: 35%); leaving the ask to the human",
-		]);
+		expect(pending.effect).toBe("deny");
+		expect(pending.message).toMatch(/^JEV (unavailable|uncertain)/);
 		expect(h.audit.length).toBe(1);
 		expect((h.audit[0].value as { verdict: string }).verdict).toBe("ask");
 	});

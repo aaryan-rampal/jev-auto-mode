@@ -8,15 +8,15 @@ let savedKey: string | undefined;
 let savedAlternate: string | undefined;
 let warning: ReturnType<typeof spyOn>;
 beforeEach(() => {
-	savedKey = process.env.TYPESAFE_API_KEY;
+	savedKey = process.env.OPENROUTER_API_KEY;
 	savedAlternate = process.env.TYPESAFE_AI_API_KEY;
-	delete process.env.TYPESAFE_API_KEY;
+	delete process.env.OPENROUTER_API_KEY;
 	delete process.env.TYPESAFE_AI_API_KEY;
 	warning = spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
-	if (savedKey === undefined) delete process.env.TYPESAFE_API_KEY;
-	else process.env.TYPESAFE_API_KEY = savedKey;
+	if (savedKey === undefined) delete process.env.OPENROUTER_API_KEY;
+	else process.env.OPENROUTER_API_KEY = savedKey;
 	if (savedAlternate === undefined) delete process.env.TYPESAFE_AI_API_KEY;
 	else process.env.TYPESAFE_AI_API_KEY = savedAlternate;
 	warning.mockRestore();
@@ -64,7 +64,7 @@ test("slash and RPC toggles share state and publish updates without a judge", as
 	expect(events).toEqual([{ rootSessionID: "root" }, { rootSessionID: "root" }]);
 });
 
-test("without credentials auto mode approves only edits and toggling off restores prompts", async () => {
+test("without credentials auto mode denies reviews and toggling off restores prompts", async () => {
 	const { hooks, rpc } = await setup();
 	const evaluate = hooks.get("evaluate");
 	expect(evaluate).toBeDefined();
@@ -73,11 +73,11 @@ test("without credentials auto mode approves only edits and toggling off restore
 		action: "edit", resources: ["src/index.ts"], effect: "ask",
 	};
 	await evaluate!(edit);
-	expect(edit.effect).toBe("allow");
+	expect(edit.effect).toBe("deny");
 	for (const action of ["shell", "external_directory"]) {
 		const pending: PermissionEvaluation = { ...edit, action, effect: "ask" };
 		await evaluate!(pending);
-		expect(pending.effect).toBe("ask");
+		expect(pending.effect).toBe("deny");
 	}
 	const denied: PermissionEvaluation = { ...edit, effect: "deny", message: "protected path" };
 	await evaluate!(denied);
@@ -91,7 +91,7 @@ test("without credentials auto mode approves only edits and toggling off restore
 });
 
 test("with credentials the registered hook preserves explicit denials", async () => {
-	process.env.TYPESAFE_API_KEY = "test-key";
+	process.env.OPENROUTER_API_KEY = "test-key";
 	const { hooks } = await setup();
 	const event: PermissionEvaluation = {
 		sessionID: "root" as PermissionEvaluation["sessionID"],

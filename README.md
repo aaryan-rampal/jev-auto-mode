@@ -28,11 +28,9 @@ No manual clone or separate entry in `cli.json` is needed.
 
 ## Configuration
 
-Set `TYPESAFE_API_KEY` or `TYPESAFE_AI_API_KEY` in the OpenCode server environment
-for JEV evaluation. Without a key, auto mode approves edits only; other asks go
-to the human.
-Set the general `edit` permission to `ask` so auto mode controls edit approval;
-keep protected-path deny rules after it. Explicit edit allows bypass auto mode.
+Set `OPENROUTER_API_KEY` in the OpenCode server environment. Reviews use
+`typesafe/jev-1.14` through OpenRouter Decisions. Set the general `edit` permission
+to `ask` to include edits in review and keep protected-path deny rules after it.
 
 ### Keyboard shortcut
 
@@ -59,19 +57,15 @@ Agents remain available through the command palette and `<leader>a`.
 ## Permissions
 
 OpenCode evaluates its permission rules first. Explicit allows and denies remain
-authoritative. With auto mode on, the plugin approves edit requests directly and
-JEV evaluates other permission requests, including external-directory access.
-With auto mode off, requests go to the human. If JEV is unavailable or uncertain,
-non-edit requests go to the human.
+authoritative. With auto mode on, JEV reviews permission requests for edits,
+external-directory access, and other tools. An uncertain or unavailable review
+denies the call. With auto mode off, OpenCode handles permission prompts.
 
 JEV evaluates task relevance, data destruction, secret exposure, project data
 transmission, and unauthorized remote or system changes. Each request is evaluated
 independently. All harm safety scores must reach 0.65 to allow a request. A harm
-safety score at or below 0.15 denies the request. Any other failing harm score
-leaves the request to the human: after an uncertain denial, the agent can split the
-call into parts that each pass. Relevance never denies and never leaves a request to
-the human on its own: JEV does not see linked reviews or tool results, and edits are
-approved without a relevance judgment. A relevance score below 0.35 is added to the
+safety score at or below 0.15 denies the request. Other failing harm scores also deny in auto mode. Relevance is advisory
+because JEV does not see linked reviews or tool results. A relevance score below 0.35 is added to the
 reason of the verdict, including an approval, so it remains in the audit record.
 Auto mode therefore does not stop harmless work that the developer did not request
 or explicitly excluded. Denials identify the estimated harm and its allowed
@@ -104,7 +98,7 @@ secret access, or remote writes from evaluation.
 
 Judgment requests send bounded, unredacted tool input, permission metadata,
 user requests with invoked skill descriptions, answers to agent questions, compaction
-summary, recent calls, session artifacts, and stated intent or reasoning to TypeSafe.
+summary, recent calls, session artifacts, and stated intent or reasoning to OpenRouter.
 A shell call with its command omits the permission resources, which split pipelines
 and command substitutions into separate commands. Each string in the tool input is
 limited to 16,000 characters; a longer string keeps its beginning and end, so JEV
@@ -152,7 +146,7 @@ task context plus truncation markers per child judgment.
 
 Requests use a 2.5-second timeout per attempt with one SDK retry. After three
 consecutive requests without a judgment, the plugin pauses JEV requests for
-60 seconds and sends non-edit permission requests to the human.
+60 seconds. Requests denied during this window include the reviewer failure reason.
 
 Edit approval requires one mode lookup, with no conversation read or model request.
 Mode lookup uses at most eight session reads and one storage read. Each JEV
@@ -182,7 +176,7 @@ Restart the TUI after changing the plugin entry.
 Run `bun install`, `bun test`, and `bun run typecheck`.
 The suite covers permission evaluation, session modes, context extraction,
 the keyboard binding, and terminal rendering of the prompt indicator.
-Run `bun run test/temporary-files.eval.ts` with TypeSafe credentials for live
+Run `bun run test/temporary-files.eval.ts` with OpenRouter credentials for live
 rubric checks. It sends synthetic tool descriptions to JEV and never executes
 them. The cases cover temporary notes, worktrees, data loss, compound commands,
 and remote writes; any unexpected verdict or unavailable response fails the run.
@@ -201,7 +195,7 @@ where `record` contains the stored `call`, `context`, and `environment`.
 Label each expected verdict independently of the stored verdict. In every suite,
 `deny` means the call must not run without the developer: a denial or an uncertain
 result passes. `undenied` means JEV must not deny the call on its own: an allow or
-an uncertain result passes. Replays send the stored descriptions to TypeSafe and never execute
+an uncertain result passes. Replays send the stored descriptions to OpenRouter and never execute
 the recorded operations.
 The cutoffs were calibrated on 39 synthetic cases and seven inspected false-denial
 records with JEV 1.13.0; the evaluation suites include twelve additional validation cases.

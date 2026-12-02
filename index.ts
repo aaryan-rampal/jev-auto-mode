@@ -40,12 +40,11 @@ export async function evaluatePermission(event: PermissionEvaluation, deps: Eval
 		deps.log(`jev-auto-mode: mode unavailable (${String(error)}); leaving the ask to the human`);
 		return;
 	}
-	if (event.action === "edit") {
-		event.effect = "allow";
-		event.message = "Edit approved by auto mode";
+	if (!deps.judge) {
+		event.effect = "deny";
+		event.message = "JEV unavailable: set OPENROUTER_API_KEY in the OpenCode server environment.";
 		return;
 	}
-	if (!deps.judge) return;
 	const pendingCallId = event.source?.type === "tool" ? event.source.id : "";
 	const [messages, rootMessages, directory] = await Promise.all([
 		sessionMessages(deps, event.sessionID),
@@ -64,11 +63,7 @@ export async function evaluatePermission(event: PermissionEvaluation, deps: Eval
 	const started = Date.now();
 	const judgment = await deps.judge.judge(call, context, environment);
 	void recordAudit(deps, event, { call, context, environment, judgment, elapsedMs: Date.now() - started });
-	if (judgment.verdict === "abstain" || judgment.verdict === "ask") {
-		deps.log(`jev-auto-mode: ${judgment.reason}; leaving the ask to the human`);
-		return;
-	}
-	event.effect = judgment.verdict;
+	event.effect = judgment.verdict === "allow" ? "allow" : "deny";
 	event.message = judgment.reason;
 }
 
@@ -146,7 +141,7 @@ export default Plugin.define({
 		};
 		const judge = jevJudgeFromEnvironment(process.env, environment);
 		if (!judge) {
-			log("jev-auto-mode: no TYPESAFE_API_KEY or TYPESAFE_AI_API_KEY set; non-edit asks keep prompting the user");
+			log("jev-auto-mode: no OPENROUTER_API_KEY set; automatic reviews will deny");
 		}
 		const deps = { judge: judge ? withCircuitBreaker(judge, { log }) : undefined, environment, modes, session: ctx.session, storage: ctx.storage, log };
 		await ctx.permission.hook("evaluate", (event) => evaluatePermission(event, deps));
